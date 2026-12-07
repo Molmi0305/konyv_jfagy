@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Könyvtár</title>
+<style>
+:root{--bg:#f2f5f7;--panel:#fff;--ink:#1b2733;--muted:#5d6b78;--line:#d9e0e6;--accent:#1f5f8b;--ok:#2e7d4f;--warn:#9a5b00;--bad:#b3261e;--radius:6px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--accent);color:#fff;padding:20px 24px}
+header h1{margin:0;font-size:1.6rem;letter-spacing:.01em}
+header p{margin:2px 0 0;opacity:.85;font-size:.95rem}
+main{display:grid;grid-template-columns:3fr 2fr;gap:20px;max-width:1200px;margin:20px auto;padding:0 20px}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+h2{margin:0 0 12px;font-size:1.15rem}
+form{display:grid;gap:10px;margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+label{display:grid;gap:3px;font-size:.88rem;color:var(--muted)}
+input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius);background:#fff;color:var(--ink);min-width:0}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button{font:inherit;cursor:pointer;padding:7px 12px;border-radius:var(--radius);border:1px solid var(--accent);background:var(--accent);color:#fff}
+button.ghost{background:#fff;color:var(--accent)}
+button.danger{background:#fff;color:var(--bad);border-color:var(--bad)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.bar label{display:flex;align-items:center;gap:8px}
+ul{list-style:none;margin:0;padding:0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.main{display:grid;gap:2px;min-width:0}
+.meta{color:var(--muted);font-size:.9rem;overflow-wrap:anywhere}
+.badge{font-size:.85rem;font-weight:600}
+.badge.free{color:var(--ok)}
+.badge.lent{color:var(--warn)}
+.actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.empty{color:var(--muted);padding:12px 0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:90vw;padding:10px 16px;border-radius:var(--radius);background:var(--ink);color:#fff;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+#toast.err{background:var(--bad)}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Könyvtár</h1>
+  <p>Könyvek és olvasók kezelése, kölcsönzés és visszavétel</p>
+</header>
+
+<main>
+  <section aria-labelledby="books-title">
+    <h2 id="books-title">Könyvek</h2>
+    <form id="book-form">
+      <label>Cím<input name="title" required></label>
+      <label>Szerző<input name="author" required></label>
+      <label>ISBN (13 számjegy)<input name="isbn" required inputmode="numeric"></label>
+      <div class="btns">
+        <button type="submit" id="book-submit">Könyv felvétele</button>
+        <button type="button" class="ghost" id="book-cancel" hidden>Mégse</button>
+      </div>
+    </form>
+    <div class="bar">
+      <strong id="book-count"></strong>
+      <label>Szűrés
+        <select id="filter">
+          <option value="">Mind</option>
+          <option value="true">Szabad</option>
+          <option value="false">Kikölcsönzött</option>
+        </select>
+      </label>
+    </div>
+    <ul id="book-list"></ul>
+  </section>
+
+  <section aria-labelledby="members-title">
+    <h2 id="members-title">Olvasók</h2>
+    <form id="member-form">
+      <label>Név<input name="name" required></label>
+      <label>E-mail<input name="email" type="email" required></label>
+      <div class="btns">
+        <button type="submit" id="member-submit">Olvasó felvétele</button>
+        <button type="button" class="ghost" id="member-cancel" hidden>Mégse</button>
+      </div>
+    </form>
+    <ul id="member-list"></ul>
+  </section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let members = [], books = [], editingBook = null, editingMember = null, toastTimer;
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    ...opts,
+    headers: opts.body ? { 'Content-Type': 'application/json' } : {}
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && (data.detail || data.title)) || 'Hiba (' + res.status + ')');
+  return data;
+}
+
+function toast(msg, isError = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'show' + (isError ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.className = '', 4000);
+}
+
+async function load() {
+  const f = $('#filter').value;
+  const query = f === '' ? '' : '?available=' + f;
+  [members, books] = await Promise.all([api('/api/members'), api('/api/books' + query)]);
+  render();
+}
+
+const memberName = id => (members.find(m => m.id === id) || {}).name || ('#' + id);
+
+function render() {
+  $('#book-count').textContent = books.length + ' könyv';
+  $('#book-list').innerHTML = books.length ? books.map(bookRow).join('')
+    : '<li class="empty">Nincs a szűrésnek megfelelő könyv. Vegyél fel egyet a fenti űrlappal.</li>';
+  $('#member-list').innerHTML = members.length ? members.map(memberRow).join('')
+    : '<li class="empty">Még nincs olvasó. Vegyél fel egyet a fenti űrlappal.</li>';
+}
+
+function bookRow(b) {
+  const lent = !b.available;
+  const status = lent
+    ? 'Kikölcsönözve: ' + esc(memberName(b.borrowerId)) + ' (' + esc(b.borrowedAt) + ')'
+    : 'Szabad';
+  const lendControls = lent
+    ? '<button data-action="return">Visszavétel</button>'
+    : '<select aria-label="Olvasó kiválasztása"><option value="">Olvasó…</option>'
+      + members.map(m => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('')
+      + '</select><button data-action="lend"' + (members.length ? '' : ' disabled') + '>Kölcsönzés</button>';
+  return '<li class="row" data-id="' + b.id + '">'
+    + '<div class="main"><strong>' + esc(b.title) + '</strong>'
+    + '<span class="meta">' + esc(b.author) + ', ISBN ' + esc(b.isbn) + '</span>'
+    + '<span class="badge ' + (lent ? 'lent' : 'free') + '">' + status + '</span></div>'
+    + '<div class="actions">' + lendControls
+    + '<button class="ghost" data-action="edit-book">Szerkesztés</button>'
+    + '<button class="danger" data-action="delete-book">Törlés</button></div></li>';
+}
+
+function memberRow(m) {
+  return '<li class="row" data-id="' + m.id + '">'
+    + '<div class="main"><strong>' + esc(m.name) + '</strong><span class="meta">' + esc(m.email) + '</span></div>'
+    + '<div class="actions"><button class="ghost" data-action="edit-member">Szerkesztés</button>'
+    + '<button class="danger" data-action="delete-member">Törlés</button></div></li>';
+}
+
+function resetBookForm() {
+  editingBook = null;
+  $('#book-form').reset();
+  $('#book-submit').textContent = 'Könyv felvétele';
+  $('#book-cancel').hidden = true;
+}
+
+function resetMemberForm() {
+  editingMember = null;
+  $('#member-form').reset();
+  $('#member-submit').textContent = 'Olvasó felvétele';
+  $('#member-cancel').hidden = true;
+}
+
+$('#book-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target;
+  const body = JSON.stringify({ title: f.title.value.trim(), author: f.author.value.trim(), isbn: f.isbn.value.trim() });
+  try {
+    if (editingBook) {
+      await api('/api/books/' + editingBook, { method: 'PUT', body });
+      toast('Könyv módosítva');
+    } else {
+      await api('/api/books', { method: 'POST', body });
+      toast('Könyv felvéve');
+    }
+    resetBookForm();
+    await load();
+  } catch (err) { toast(err.message, true); }
+});
+
+$('#member-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target;
+  const body = JSON.stringify({ name: f.name.value.trim(), email: f.email.value.trim() });
+  try {
+    if (editingMember) {
+      await api('/api/members/' + editingMember, { method: 'PUT', body });
+      toast('Olvasó módosítva');
+    } else {
+      await api('/api/members', { method: 'POST', body });
+      toast('Olvasó felvéve');
+    }
+    resetMemberForm();
+    await load();
+  } catch (err) { toast(err.message, true); }
+});
+
+$('#book-cancel').addEventListener('click', resetBookForm);
+$('#member-cancel').addEventListener('click', resetMemberForm);
+$('#filter').addEventListener('change', () => load().catch(err => toast(err.message, true)));
+
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const row = btn.closest('[data-id]');
+  const id = Number(row.dataset.id);
+  try {
+    switch (btn.dataset.action) {
+      case 'lend': {
+        const memberId = row.querySelector('select').value;
+        if (!memberId) throw new Error('Válassz olvasót a kölcsönzéshez.');
+        await api('/api/books/' + id + '/lend', { method: 'POST', body: JSON.stringify({ memberId: Number(memberId) }) });
+        toast('Könyv kikölcsönözve');
+        await load();
+        break;
+      }
+      case 'return':
+        await api('/api/books/' + id + '/return', { method: 'POST' });
+        toast('Könyv visszavéve');
+        await load();
+        break;
+      case 'delete-book':
+        if (!confirm('Biztosan törlöd a könyvet?')) return;
+        await api('/api/books/' + id, { method: 'DELETE' });
+        toast('Könyv törölve');
+        await load();
+        break;
+      case 'delete-member':
+        if (!confirm('Biztosan törlöd az olvasót?')) return;
+        await api('/api/members/' + id, { method: 'DELETE' });
+        toast('Olvasó törölve');
+        await load();
+        break;
+      case 'edit-book': {
+        const b = books.find(x => x.id === id);
+        const f = $('#book-form');
+        f.title.value = b.title; f.author.value = b.author; f.isbn.value = b.isbn;
+        editingBook = id;
+        $('#book-submit').textContent = 'Módosítás mentése';
+        $('#book-cancel').hidden = false;
+        f.title.focus();
+        break;
+      }
+      case 'edit-member': {
+        const m = members.find(x => x.id === id);
+        const f = $('#member-form');
+        f.name.value = m.name; f.email.value = m.email;
+        editingMember = id;
+        $('#member-submit').textContent = 'Módosítás mentése';
+        $('#member-cancel').hidden = false;
+        f.name.focus();
+        break;
+      }
+    }
+  } catch (err) { toast(err.message, true); }
+});
+
+load().catch(err => toast(err.message, true));
+</script>
+</body>
+</html>
