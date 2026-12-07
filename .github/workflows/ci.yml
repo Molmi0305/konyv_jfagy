@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,6 +19,19 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
 
-      - name: Build és tesztek
+      - name: Build, Checkstyle és tesztek (JaCoCo kapu)
         run: ./mvnw -B verify
+
+      - name: Docker image build
+        run: docker build -t konyvtar:${{ github.sha }} .
+
+      - name: Artifact publikálása (GitHub Packages)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: ./mvnw -B deploy -DskipTests -Djacoco.skip=true
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
