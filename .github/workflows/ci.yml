@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   build:
@@ -21,3 +22,9 @@ jobs:
 
       - name: Docker image build
         run: docker build -t konyvtar:${{ github.sha }} .
+
+      - name: Artifact feltöltése
+        uses: actions/upload-artifact@v4
+        with:
+          name: konyvtar-jar
+          path: target/*.jar
