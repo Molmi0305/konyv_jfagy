@@ -26,7 +26,6 @@ public class BookService {
   }
 
   public Book create(BookRequest request) {
-    // az ISBN egyedi, ezt még mentés előtt ellenőrizzük
     if (bookRepository.existsByIsbn(request.isbn())) {
       throw new ConflictException("Ez az ISBN már létezik: " + request.isbn());
     }
@@ -41,7 +40,6 @@ public class BookService {
   @Transactional(readOnly = true)
   public List<Book> search(Boolean available, Long memberId) {
     if (memberId != null) {
-      // ha nincs ilyen olvasó, a get() 404-et dob
       memberService.get(memberId);
       List<Book> borrowedBooks = bookRepository.findByBorrowerId(memberId);
 

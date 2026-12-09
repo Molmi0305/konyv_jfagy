@@ -22,7 +22,7 @@ abstract class ApiTestSupport {
     return String.valueOf(n);
   }
 
-  // minden híváshoz új cím kell, mert az e-mail egyedi
+
   static String randomEmail() {
     return UUID.randomUUID() + "@example.com";
   }

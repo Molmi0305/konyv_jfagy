@@ -54,7 +54,6 @@ class LendingApiTests extends ApiTestSupport {
   @Test
   void memberCannotHoldMoreThanThreeBooks() throws Exception {
     long memberId = createMember();
-    // az első könyvet később vissza is hozza
     long first = createBook();
     for (int i = 0; i < 2; i++) {
       postJson("/api/books/" + createBook() + "/lend", lendJson(memberId))

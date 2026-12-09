@@ -48,7 +48,6 @@ public class MemberService {
     Member member = get(id);
     boolean emailChanged = !member.getEmail().equals(request.email());
 
-    // csak akkor kell vizsgálni, ha tényleg másik címre cserélik
     if (emailChanged && memberRepository.existsByEmail(request.email())) {
       throw new ConflictException("Ez az e-mail-cím már foglalt: " + request.email());
     }

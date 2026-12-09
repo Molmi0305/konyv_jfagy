@@ -24,7 +24,6 @@ public class GlobalExceptionHandler {
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
   ProblemDetail handleInvalidRequest(MethodArgumentNotValidException exception) {
-    // a mezők név szerint rendezve, hogy a sorrend mindig ugyanaz legyen
     String detail = exception.getBindingResult().getFieldErrors().stream()
         .sorted(Comparator.comparing(FieldError::getField))
         .map(error -> error.getField() + " " + error.getDefaultMessage())

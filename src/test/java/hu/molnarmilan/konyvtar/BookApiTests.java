@@ -61,7 +61,6 @@ class BookApiTests extends ApiTestSupport {
 
   @Test
   void booksCanBeFiltered() throws Exception {
-    // egy szabad és egy kikölcsönzött könyv
     long freeId = createBook();
     long lentId = createBook();
     long memberId = createMember();
